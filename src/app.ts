@@ -13,10 +13,14 @@ import leadRoutes from './routes/leadRoutes.js';
 import auditLogRoutes from './routes/auditLogRoutes.js';
 import { apiLimiter } from './middleware/rateLimiter.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { getDbStatus } from './config/db.js';
 
 dotenv.config();
 
 const app: Application = express();
+
+// Trust first reverse proxy (cPanel Apache/LiteSpeed, Vercel, Nginx) for accurate rate-limiting & secure cookies
+app.set('trust proxy', 1);
 
 // Security Middlewares
 app.use(
@@ -30,6 +34,10 @@ const rawOrigins = process.env.CORS_ORIGIN
   : [];
 
 const defaultOrigins = [
+  'https://topekconstruction.com',
+  'https://www.topekconstruction.com',
+  'http://topekconstruction.com',
+  'http://www.topekconstruction.com',
   'https://topekfe-five.vercel.app',
   'http://localhost:5173',
   'http://localhost:3000',
@@ -63,18 +71,26 @@ if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
 
-// Global API rate limiting
-app.use('/api', apiLimiter);
-
-// Health check endpoint
-app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({
-    status: 'online',
+// Health check handler (available at /, /health, and /api/health before rate limiting)
+const healthHandler = (_req: Request, res: Response) => {
+  const db = getDbStatus();
+  res.status(200).json({
+    status: db.readyState === 1 ? 'online' : 'degraded',
     service: 'TOPEK Construction Limited API',
     cac: 'RC 1946874',
+    environment: process.env.NODE_ENV || 'development',
+    uptimeSeconds: Math.floor(process.uptime()),
+    database: db,
     timestamp: new Date().toISOString(),
   });
-});
+};
+
+app.get('/', healthHandler);
+app.get('/health', healthHandler);
+app.get('/api/health', healthHandler);
+
+// Global API rate limiting
+app.use('/api', apiLimiter);
 
 // Mount Routes
 app.use('/api/auth', authRoutes);
